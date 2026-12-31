@@ -4,18 +4,23 @@
 # ============================================
 # 生产环境
 # ============================================
-FROM docker.m.daocloud.io/library/node:18-alpine
+FROM docker.m.daocloud.io/library/node:22-bookworm-slim
 
 # 设置环境变量
 ENV NODE_ENV=production
 ENV PORT=3000
 
 # 安装 dumb-init 用于正确处理信号
-RUN apk add --no-cache dumb-init
+# 2026-12-31：由 node:18-alpine（musl）换 node:22-bookworm-slim（glibc），
+# 原因是 hxfund-api 在 musl+V8 下连续五天凌晨 SIGSEGV（无固定崩溃点），
+# 升级 Node LTS 并换 glibc 运行时治本。纯 JS 依赖、无 native 模块，迁移风险低。
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends dumb-init && \
+    rm -rf /var/lib/apt/lists/*
 
 # 创建非 root 用户
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nodejs -u 1001
+RUN groupadd -g 1001 nodejs && \
+    useradd -r -u 1001 -g nodejs nodejs
 
 WORKDIR /app
 
@@ -23,7 +28,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 
 # 安装生产环境依赖
-RUN npm ci --only=production && \
+RUN npm ci --omit=dev && \
     npm cache clean --force
 
 # 复制应用代码
